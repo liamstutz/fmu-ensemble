@@ -17,6 +17,29 @@ except ImportError:
     HAVE_PYARROW = False
 
 
+@pytest.mark.parametrize("load_first", [False, True])
+def test_remove_realizations_from_lazy_ensemble(tmp_path, load_first, caplog):
+    """Removal covers IDs found only in frames that are still on disk."""
+    pressure = pd.DataFrame({"REAL": [7, 0, 7, 2], "PRESSURE": [5, 4, 3, 2]})
+    rates = pd.DataFrame({"REAL": [0, 9, 2, 9], "FOPR": [1, 2, 3, 4]})
+    metadata = pd.DataFrame({"UNIT": ["bar"]})
+    pressure.to_csv(tmp_path / "pressure.csv", index=False)
+    rates.to_csv(tmp_path / "rates.csv", index=False)
+    metadata.to_csv(tmp_path / "__smry_metadata.csv", index=False)
+    ensemble = VirtualEnsemble(fromdisk=str(tmp_path), lazy_load=True)
+
+    if load_first:
+        ensemble.get_df("pressure.csv")
+        ensemble.update_realindices()
+    ensemble.remove_realizations([0, 9, 9, 42])
+
+    assert set(ensemble.get_realindices()) == {2, 7}
+    assert "Skipping undefined realization indices [42]" in caplog.text
+    pd.testing.assert_frame_equal(ensemble.get_df("pressure.csv"), pressure.drop(1))
+    pd.testing.assert_frame_equal(ensemble.get_df("rates.csv"), rates.loc[[2]])
+    pd.testing.assert_frame_equal(ensemble.get_df("__smry_metadata"), metadata)
+
+
 def test_virtualensemble():
     """Test the properties of a virtualized ScratchEnsemble"""
     if "__file__" in globals():

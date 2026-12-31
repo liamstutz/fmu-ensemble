@@ -270,6 +270,11 @@ class VirtualEnsemble:
         if not isinstance(deleteindices, list):
             deleteindices = [deleteindices]
 
+        # A lazy ensemble may know only the IDs in already loaded frames.
+        for key in list(self.lazy_frames):
+            self.get_df(key)
+        self.update_realindices()
+
         indicesknown = self.realindices
         indicestodelete = list(set(deleteindices) & set(indicesknown))
         indicesnotknown = list(set(deleteindices) - set(indicestodelete))
@@ -278,15 +283,11 @@ class VirtualEnsemble:
                 "Skipping undefined realization indices %s", str(indicesnotknown)
             )
 
-        # Trigger load of any lazy frames:
-        for key in list(self.lazy_frames.keys()):
-            self.get_df(key)
-        # There might be Pandas tricks to avoid this outer loop.
-        for realindex in indicestodelete:
-            for key in self.data:
+        if indicestodelete:
+            for key, frame in self.data.items():
                 if key != "__smry_metadata":
-                    self.data[key] = self.data[key][self.data[key]["REAL"] != realindex]
-        self.update_realindices()
+                    self.data[key] = frame[~frame["REAL"].isin(indicestodelete)]
+            self.update_realindices()
         logger.info(
             "Removed %s realization(s) from VirtualEnsemble", len(indicestodelete)
         )
