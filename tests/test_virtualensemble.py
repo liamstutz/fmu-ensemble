@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from fmu.ensemble import ScratchEnsemble, VirtualEnsemble
+from fmu.ensemble import ScratchEnsemble, VirtualEnsemble, VirtualRealization
 
 try:
     import pyarrow  # noqa
@@ -15,6 +15,36 @@ try:
     HAVE_PYARROW = True
 except ImportError:
     HAVE_PYARROW = False
+
+
+def test_add_realization_zero():
+    """Zero is an explicit realization number, also for duplicate checks."""
+    ensemble = VirtualEnsemble()
+    first = VirtualRealization(data={"parameters.txt": {"PORO": 0.2}})
+    second = VirtualRealization(data={"parameters.txt": {"PORO": 0.3}})
+
+    ensemble.add_realization(first, realidx=0)
+    with pytest.raises(ValueError, match="already present"):
+        ensemble.add_realization(second, realidx=0)
+    ensemble.add_realization(second, realidx=0, overwrite=True)
+
+    assert ensemble.get_realindices() == [0]
+    assert ensemble.get_df("parameters.txt").to_dict("records") == [
+        {"REAL": 0, "PORO": 0.3}
+    ]
+
+
+def test_add_realization_reuses_input_frame():
+    """Adding a second copy must not relabel the first realization."""
+    summary = pd.DataFrame({"FOPT": [0.0, 15.0]})
+    realization = VirtualRealization(data={"summary.csv": summary})
+    ensemble = VirtualEnsemble()
+
+    ensemble.add_realization(realization, realidx=1)
+    ensemble.add_realization(realization, realidx=2)
+
+    assert ensemble.get_df("summary.csv")["REAL"].tolist() == [1, 1, 2, 2]
+    pd.testing.assert_frame_equal(summary, pd.DataFrame({"FOPT": [0.0, 15.0]}))
 
 
 def test_virtualensemble():

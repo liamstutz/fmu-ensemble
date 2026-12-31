@@ -232,7 +232,7 @@ class VirtualEnsemble:
             raise ValueError(
                 "Can't add virtual realizations " + "without specifying index"
             )
-        if not realidx:
+        if realidx is None:
             realidx = realization.index
 
         if not overwrite and realidx in self.realindices:
@@ -247,7 +247,8 @@ class VirtualEnsemble:
                 dframe = pd.DataFrame(index=[1], data=dframe)
             if isinstance(dframe, (str, int, float)):
                 dframe = pd.DataFrame(index=[1], columns=[key], data=dframe)
-            dframe["REAL"] = realidx
+            # get_df may return a frame owned by the incoming realization.
+            dframe = dframe.assign(REAL=realidx)
             if key not in self.data and key in self.lazy_frames:
                 self.get_df(key)  # Trigger load from disk.
             if key not in self.data.keys():
