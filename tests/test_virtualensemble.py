@@ -582,3 +582,52 @@ def test_get_df_merge():
     assert "FIPNUM" in volframe
     assert "STOIIP_OIL" in volframe
     assert len(volframe["ZONE"].unique()) == 3
+
+
+@pytest.mark.parametrize("first_lazy", [False, True])
+@pytest.mark.parametrize("second_lazy", [False, True])
+def test_from_disk_replaces_previous_ensemble(tmp_path, first_lazy, second_lazy):
+    """Reusing an ensemble must not mix data from different simulation runs."""
+    first, second = tmp_path / "first", tmp_path / "second"
+    first.mkdir()
+    second.mkdir()
+    (first / "_manifest.yml").write_text("run: old\n", encoding="utf-8")
+    (first / "rates.csv").write_text("REAL,FOPR\n7,45\n", encoding="utf-8")
+    (first / "pressure.csv").write_text("REAL,BHP\n8,300\n", encoding="utf-8")
+    (second / "rates.csv").write_text("REAL,FOPR\n0,11\n", encoding="utf-8")
+
+    ensemble = VirtualEnsemble(fromdisk=str(first), lazy_load=first_lazy)
+    assert ensemble.manifest == {"run": "old"}
+    ensemble.from_disk(str(second), lazy_load=second_lazy)
+
+    assert ensemble.keys() == ["rates.csv"]
+    assert ensemble.manifest == {}
+    assert ensemble.lazy_keys() == (["rates.csv"] if second_lazy else [])
+    pd.testing.assert_frame_equal(
+        ensemble.get_df("rates.csv"), pd.DataFrame({"REAL": [0], "FOPR": [11]})
+    )
+    ensemble.update_realindices()
+    assert ensemble.get_realindices() == [0]
+
+
+def test_failed_reload_keeps_existing_frames(tmp_path):
+    """A malformed replacement must not discard the previous simulation."""
+    data = pd.DataFrame({"REAL": [4], "FOPT": [10]})
+    ensemble = VirtualEnsemble(name="original", data={"oil.csv": data})
+    ensemble.update_realindices()
+    (tmp_path / "water.csv").write_text('REAL,FWPT\n7,"broken', encoding="utf-8")
+    with pytest.raises(pd.errors.ParserError):
+        ensemble.from_disk(str(tmp_path))
+    assert ensemble.name == "original"
+    assert ensemble.keys() == ["oil.csv"]
+    pd.testing.assert_frame_equal(ensemble.get_df("oil.csv"), data)
+    assert ensemble.get_realindices() == [4]
+
+
+def test_missing_reload_keeps_existing_frames(tmp_path):
+    """Missing data on disk must not be treated as an empty replacement."""
+    data = pd.DataFrame({"REAL": [4], "FOPT": [10]})
+    ensemble = VirtualEnsemble(data={"oil.csv": data})
+    with pytest.raises(FileNotFoundError):
+        ensemble.from_disk(str(tmp_path / "missing"))
+    pd.testing.assert_frame_equal(ensemble.get_df("oil.csv"), data)

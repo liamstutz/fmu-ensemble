@@ -601,7 +601,10 @@ file is picked up"""
                 logger.info("Wrote %s", filebase + ".csv")
 
     def from_disk(self, filesystempath, fmt="parquet", lazy_load=False):
-        """Load data from disk.
+        """Replace the current ensemble with data from disk.
+
+        If directory traversal or eager loading raises, the previous
+        ensemble is retained. Lazy frames are read later by get_df().
 
         Data must be written like to_disk() would have
         written it. As long as you follow that convention,
@@ -622,16 +625,28 @@ file is picked up"""
             lazy_load (bool): If True, loading of dataframes from disk
                 will be postponed until get_df() is actually called.
         """
-        start_time = datetime.datetime.now()
         if fmt not in ["csv", "parquet"]:
             raise ValueError(f"Unknown format for from_disk: {fmt}")
 
-        # Clear all data we have, we don't dare to merge VirtualEnsembles
-        # with data coming from disk.
-        self._data = {}
+        # Discover and load into a separate store so stale frames and metadata
+        # cannot leak into the next simulation, even for overlapping keys.
+        replacement = VirtualEnsemble()
+        replacement._read_from_disk(filesystempath, fmt, lazy_load)
+        self.data = replacement.data
+        self.lazy_frames = replacement.lazy_frames
+        self.realindices = replacement.realindices
+        self._name = replacement.name
+        self._manifest = replacement.manifest
+
+    def _read_from_disk(self, filesystempath, fmt, lazy_load):
+        """Populate a fresh ensemble from a directory."""
+        start_time = datetime.datetime.now()
         self._name = None
 
-        for root, _, filenames in os.walk(filesystempath):
+        def raise_walk_error(error):
+            raise error
+
+        for root, _, filenames in os.walk(filesystempath, onerror=raise_walk_error):
             if "__discoveredfiles" in root:
                 # Never traverse the collections of dumped
                 # discovered files
