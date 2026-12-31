@@ -378,15 +378,12 @@ class VirtualEnsemble:
             groupby = [x for x in groupbycolumncandidates if x in data.columns]
 
             # Filter to only numerical columns and groupby columns:
-            numerical_and_groupby_cols = list(
-                set(list(groupby) + list(data.select_dtypes(include="number").columns))
-            )
-            data = data[numerical_and_groupby_cols]
-
-            dtypes = data.dtypes.unique()
-            if not (int in dtypes or float in dtypes):
+            numeric = data.select_dtypes(include="number").columns
+            # Pandas also selects timedeltas and complex numbers as numeric.
+            if not any(data[col].dtype.kind in "iuf" for col in numeric):
                 logger.info("No numerical data to aggregate in %s", key)
                 continue
+            data = data[numeric.union(groupby, sort=False)]
             aggobject = data.groupby(groupby) if groupby else data
 
             if quantilematcher.match(aggregation):

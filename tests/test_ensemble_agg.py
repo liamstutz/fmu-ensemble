@@ -136,3 +136,32 @@ def test_ensemble_aggregations(tmpdir):
         reekensemble.agg("mean", keylist="unsmry--yearly").get_df("unsmry--yearly"),
         pd.DataFrame,
     )
+
+
+@pytest.mark.parametrize("virtual", [False, True])
+@pytest.mark.parametrize("dtype", ["float32", "int32", "UInt16", "Float64"])
+def test_aggregate_numeric_measurements(tmp_path, virtual, dtype):
+    """Keep numeric measurements regardless of precision or nullable dtype."""
+    for index in range(2):
+        (tmp_path / f"realization-{index}").mkdir()
+    ensemble = ScratchEnsemble("test", str(tmp_path / "realization-*"))
+    for index, realization in ensemble.realizations.items():
+        realization.data["production"] = pd.DataFrame(
+            {
+                "DATE": pd.to_datetime(["2026-01-01", "2026-02-01"]),
+                "FOPT": pd.Series([10 + index, 40 + index], dtype=dtype),
+            }
+        )
+        realization.data["durations"] = pd.DataFrame(
+            {"elapsed": pd.to_timedelta([index], unit="s")}
+        )
+        realization.data["economics"] = pd.DataFrame(
+            {"NPV": pd.Series([100 + index], dtype=dtype)}
+        )
+
+    if virtual:
+        ensemble = ensemble.to_virtual()
+    result = ensemble.agg("mean")
+    assert "durations" not in result.keys()
+    assert result["production"]["FOPT"].tolist() == [10.5, 40.5]
+    assert result["economics"]["NPV"] == 100.5
